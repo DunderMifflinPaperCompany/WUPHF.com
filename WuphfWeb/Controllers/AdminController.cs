@@ -25,8 +25,9 @@ namespace WuphfWeb.Controllers
                 return Unauthorized();
             }
 
-            var sql = $"SELECT * FROM Users WHERE Username LIKE '%{query}%'";
-            var users = await _context.Users.FromSqlRaw(sql).ToListAsync();
+            var users = await _context.Users
+                .Where(user => EF.Functions.Like(user.Username, $"%{query}%"))
+                .ToListAsync();
 
             return Json(users);
         }

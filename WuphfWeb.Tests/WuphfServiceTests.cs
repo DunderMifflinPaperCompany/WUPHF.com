@@ -1,5 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using WuphfWeb.Data;
+using WuphfWeb.Controllers;
 using WuphfWeb.Models;
 using WuphfWeb.Services;
 using Xunit;
@@ -77,6 +80,29 @@ namespace WuphfWeb.Tests
             var reply = Assert.Single(stored.Replies);
             Assert.Equal("Thanks!", reply.Content);
             Assert.Equal("Test responder", reply.AuthorName);
+        }
+
+        [Fact]
+        public async Task SearchUsers_DoesNotTreatQueryAsSql()
+        {
+            _context.Users.AddRange(
+                new User { Username = "alice" },
+                new User { Username = "bob" });
+            await _context.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+            var controller = new AdminController(_context, _service)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext()
+                }
+            };
+            controller.HttpContext.Request.Headers.Cookie = "IsAdmin=true";
+
+            var result = await controller.SearchUsers("' OR 1=1 --");
+
+            var json = Assert.IsType<JsonResult>(result);
+            Assert.Empty(Assert.IsAssignableFrom<IEnumerable<User>>(json.Value));
         }
 
         public void Dispose()

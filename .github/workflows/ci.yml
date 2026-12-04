@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run unit tests and collect coverage
+        # Keep coverage filenames relative to the repository.
+        run: >-
+          dotnet test WuphfWeb.Tests/WuphfWeb.Tests.csproj --configuration Release
+          --collect "Code Coverage" --results-directory artifacts/test-results
+          -p:PathMap="$PWD=."
+          -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.IncludeTestAssembly=false
+
+      - name: Convert coverage to Cobertura
+        run: |
+          dotnet tool restore
+          dotnet tool run dotnet-coverage merge 'artifacts/test-results/**/*.coverage' \
+            --output-format cobertura --output artifacts/cobertura.xml
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cobertura-report
+          path: artifacts/cobertura.xml
+          if-no-files-found: error
+
+  upload-coverage:
+    needs: build
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      code-quality: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cobertura-report
+
+      - uses: actions/upload-code-coverage@v1
+        with:
+          file: cobertura.xml
+          language: 'C#'
+          label: code-coverage/dotnet-coverage
